@@ -1,0 +1,44 @@
+:root {
+  color: #f8efe1;
+  background: #101014;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  min-height: 100vh;
+  display: grid;
+  align-content: center;
+  gap: 18px;
+  padding: 8vw;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(245, 158, 11, 0.22), transparent 30%),
+    linear-gradient(135deg, #101014, #1f1c17);
+}
+
+.eyebrow {
+  color: #f59e0b;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+h1 {
+  max-width: 900px;
+  margin: 0;
+  font-size: clamp(44px, 9vw, 110px);
+  line-height: 0.9;
+  letter-spacing: -0.07em;
+}
+
+p {
+  max-width: 720px;
+  margin: 0;
+  color: #cfc6b8;
+  font-size: 20px;
+  line-height: 1.6;
+}

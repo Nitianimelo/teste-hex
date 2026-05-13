@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hex Editor</title>
+  <style>
+    :root {
+      --void: #0b0c0f;
+      --surface: #111318;
+      --surface-raised: #181a21;
+      --surface-overlay: #1e212b;
+      --border-subtle: rgba(200, 180, 140, 0.06);
+      --border-standard: rgba(200, 180, 140, 0.10);
+      --border-emphasis: rgba(200, 180, 140, 0.18);
+      --border-focus: rgba(200, 180, 140, 0.35);
+      --ink-primary: #e6dcc8;
+      --ink-secondary: #b0a48e;
+      --ink-tertiary: #7a7160;
+      --ink-muted: #4a453c;
+      --accent: #c9a96e;
+      --accent-dim: rgba(201, 169, 110, 0.12);
+      --accent-glow: rgba(201, 169, 110, 0.25);
+      --selection: rgba(201, 169, 110, 0.18);
+      --selection-border: rgba(201, 169, 110, 0.35);
+      --cursor: rgba(201, 169, 110, 0.55);
+      --modified: rgba(232, 121, 89, 0.20);
+      --modified-border: rgba(232, 121, 89, 0.45);
+      --success: #7db87a;
+      --warning: #d4a76a;
+      --font-mono: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      --radius-sm: 3px;
+      --radius-md: 5px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--void);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      overflow: hidden;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 44px;
+      padding: 0 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-standard);
+      flex-shrink: 0;
+    }
+
+    .topbar-left, .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: var(--accent);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 12px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      background: var(--surface-raised);
+      border: 1px solid var(--border-standard);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .btn:hover {
+      color: var(--ink-primary);
+      background: var(--surface-overlay);
+      border-color: var(--border-emphasis);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      color: var(--void);
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.1);
+      color: var(--void);
+    }
+
+    .filename {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-tertiary);
+      max-width: 300px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    /* Main area */
+    .main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Hex grid */
+    .editor-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .editor-header {
+      display: flex;
+      align-items: center;
+      height: 30px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--ink-tertiary);
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .editor-header .offset-label { width: 85px; flex-shrink: 0; }
+    .editor-header .hex-label { flex: 1; padding-left: 4px; }
+    .editor-header .ascii-label { width: 170px; padding-left: 8px; flex-shrink: 0; }
+
+    .editor-scroller {
+      flex: 1;
+      overflow: auto;
+      padding: 8px 0;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 22px;
+      scroll-behavior: smooth;
+    }
+
+    .editor-scroller::-webkit-scrollbar { width: 8px; height: 8px; }
+    .editor-scroller::-webkit-scrollbar-track { background: transparent; }
+    .editor-scroller::-webkit-scrollbar-thumb { background: var(--border-emphasis); border-radius: 4px; }
+    .editor-scroller::-webkit-scrollbar-thumb:hover { background: var(--ink-muted); }
+
+    .hex-row {
+      display: flex;
+      align-items: center;
+      padding: 1px 18px;
+      border-radius: var(--radius-sm);
+      transition: background 0.06s;
+    }
+
+    .hex-row.focused {
+      background: rgba(200, 180, 140, 0.04);
+    }
+
+    .hex-offset {
+      width: 85px;
+      flex-shrink: 0;
+      color: var(--ink-muted);
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .hex-offset.focused {
+      color: var(--accent);
+    }
+
+    .hex-bytes {
+      flex: 1;
+      display: flex;
+      gap: 2px;
+      padding-left: 4px;
+    }
+
+    .hex-byte {
+      width: 24px;
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+      color: var(--ink-secondary);
+      transition: background 0.08s, color 0.08s;
+    }
+
+    .hex-byte:hover {
+      background: var(--accent-dim);
+      color: var(--ink-primary);
+    }
+
+    .hex-byte.selected {
+      background: var(--selection);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--selection-border);
+    }
+
+    .hex-byte.cursor {
+      background: var(--cursor);
+      color: var(--void);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .hex-byte.modified {
+      background: var(--modified);
+      box-shadow: inset 0 0 0 1px var(--modified-border);
+      color: #e8a27a;
+    }
+
+    .hex-byte.zero {
+      color: var(--ink-muted);
+    }
+
+    .hex-ascii {
+      width: 170px;
+      flex-shrink: 0;
+      padding-left: 8px;
+      display: flex;
+      gap: 0;
+      color: var(--ink-tertiary);
+      user-select: none;
+    }
+
+    .hex-ascii .asc {
+      width: 10.5px;
+      text-align: center;
+      cursor: pointer;
+      border-radius: 1px;
+      transition: background 0.08s, color 0.08s;
+    }
+
+    .hex-ascii .asc:hover {
+      background: var(--accent-dim);
+      color: var(--ink-primary);
+    }
+
+    .hex-ascii .asc.selected {
+      background: var(--selection);
+      color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--selection-border);
+    }
+
+    .hex-ascii .asc.cursor {
+      background: var(--cursor);
+      color: var(--void);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .hex-ascii .asc.modified {
+      background: var(--modified);
+      color: #e8a27a;
+      box-shadow: inset 0 0 0 1px var(--modified-border);
+    }
+
+    .hex-ascii .asc.dots {
+      color: var(--ink-muted);
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 220px;
+      background: var(--surface);
+      border-left: 1px solid var(--border-standard);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .sidebar-header {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--ink-tertiary);
+    }
+
+    .sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+    }
+
+    .stat-group { margin-bottom: 18px; }
+    .stat-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      word-break: break-all;
+      line-height: 1.6;
+    }
+
+    .stat-value .hl {
+      color: var(--accent);
+    }
+
+    .jump-input {
+      width: 100%;
+      height: 28px;
+      background: var(--void);
+      border: 1px solid var(--border-standard);
+      border-radius: var(--radius-sm);
+      padding: 0 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+      outline: none;
+      margin-bottom: 10px;
+    }
+
+    .jump-input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px var(--accent-dim);
+    }
+
+    .jump-input::placeholder { color: var(--ink-muted); }
+
+    /* Empty state */
+    .empty-state {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      gap: 14px;
+      color: var(--ink-muted);
+    }
+
+    .empty-icon {
+      font-size: 32px;
+      opacity: 0.6;
+    }
+
+    .empty-text {
+      font-size: 13px;
+      letter-spacing: 0.2px;
+    }
+
+    /* Inserto quick edit */
+    .quick-edit {
+      position: absolute;
+      display: none;
+      z-index: 10;
+    }
+
+    .quick-edit input {
+      width: 34px;
+      height: 24px;
+      background: var(--surface-overlay);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-sm);
+      color: var(--accent);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      text-align: center;
+      text-transform: uppercase;
+      outline: none;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .hidden-input { display: none; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-left">
+      <span class="logo">HEXVIEW</span>
+      <button class="btn" id="btnOpen">Abrir arquivo</button>
+      <span class="filename" id="filename">Nenhum arquivo aberto</span>
+    </div>
+    <div class="topbar-right">
+      <span class="meta" id="meta"></span>
+      <button class="btn btn-primary" id="btnExport">Exportar .bin</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="editor-wrap">
+      <div class="editor-header">
+        <span class="offset-label">Offset</span>
+        <span class="hex-label">00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F</span>
+        <span class="ascii-label">ASCII</span>
+      </div>
+      <div class="editor-scroller" id="scroller" tabindex="0">
+        <div id="editorContent"></div>
+      </div>
+      <div class="quick-edit" id="quickEdit"><input type="text" maxlength="2" id="qeInput"></div>
+    </div>
+    <div class="sidebar">
+      <div class="sidebar-header">Inspeção</div>
+      <div class="sidebar-content" id="sidebar">
+        <div style="color: var(--ink-muted); font-size: 12px; margin-top: 8px;">Selecione um byte para ver detalhes.</div>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" class="hidden-input" id="fileInput">
+
+  <script>
+    const BYTES_PER_ROW = 16;
+    let data = new Uint8Array(0);
+    let modified = new Set();
+    let cursorIndex = -1;
+    let selectionStart = -1;
+    let selectionEnd = -1;
+    let isShiftDown = false;
+
+    const $ = (id) => document.getElementById(id);
+    const scroller = $('scroller');
+    const content = $('editorContent');
+    const sidebar = $('sidebar');
+    const filenameEl = $('filename');
+    const metaEl = $('meta');
+    const fileInput = $('fileInput');
+    const qe = $('quickEdit');
+    const qeInput = $('qeInput');
+
+    function formatHex(n, pad = 2) {
+      return n.toString(16).toUpperCase().padStart(pad, '0');
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function render() {
+      if (data.length === 0) {
+        content.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-icon">0x00</div>
+            <div class="empty-text">Arraste um arquivo ou clique em "Abrir arquivo"</div>
+          </div>
+        `;
+        metaEl.textContent = '';
+        sidebar.innerHTML = `<div style="color: var(--ink-muted); font-size: 12px; margin-top: 8px;">Selecione um byte para ver detalhes.</div>`;
+        return;
+      }
+
+      const rows = Math.ceil(data.length / BYTES_PER_ROW);
+      const frag = document.createDocumentFragment();
+
+      for (let r = 0; r < rows; r++) {
+        const offset = r * BYTES_PER_ROW;
+        const rowEl = document.createElement('div');
+        rowEl.className = 'hex-row';
+        if (cursorIndex >= offset && cursorIndex < offset + BYTES_PER_ROW) {
+          rowEl.classList.add('focused');
+        }
+
+        const offEl = document.createElement('div');
+        offEl.className = 'hex-offset';
+        if (cursorIndex >= offset && cursorIndex < offset + BYTES_PER_ROW) offEl.classList.add('focused');
+        offEl.textContent = formatHex(offset, 8);
+        rowEl.appendChild(offEl);
+
+        const bytesEl = document.createElement('div');
+        bytesEl.className = 'hex-bytes';
+
+        const asciiEl = document.createElement('div');
+        asciiEl.className = 'hex-ascii';
+
+        for (let c = 0; c < BYTES_PER_ROW; c++) {
+          const idx = offset + c;
+          if (idx >= data.length) {
+            const empty = document.createElement('span');
+            empty.className = 'hex-byte';
+            empty.style.visibility = 'hidden';
+            bytesEl.appendChild(empty);
+            const aempty = document.createElement('span');
+            aempty.className = 'asc';
+            aempty.style.visibility = 'hidden';
+            asciiEl.appendChild(aempty);
+            continue;
+          }
+
+          const byteVal = data[idx];
+          const isSel = isSelected(idx);
+          const isCur = idx === cursorIndex;
+          const isMod = modified.has(idx);
+
+          const bEl = document.createElement('span');
+          bEl.className = 'hex-byte';
+          if (byteVal === 0) bEl.classList.add('zero');
+          if (isSel) bEl.classList.add('selected');
+          if (isCur) bEl.classList.add('cursor');
+          if (isMod) bEl.classList.add('modified');
+          bEl.textContent = formatHex(byteVal);
+          bEl.tabIndex = -1;
+          bEl.dataset.idx = idx;
+
+          bEl.addEventListener('mousedown', (e) => {
+            if (e.shiftKey) {
+              selectionEnd = idx;
+            } else {
+              cursorIndex = idx;
+              selectionStart = idx;
+              selectionEnd = idx;
+            }
+            render();
+            updateSidebar();
+            scroller.focus();
+          });
+
+          bEl.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            startQuickEdit(idx, bEl);
+          });
+
+          bytesEl.appendChild(bEl);
+
+          const aEl = document.createElement('span');
+          aEl.className = 'asc';
+          if (isSel) aEl.classList.add('selected');
+          if (isCur) aEl.classList.add('cursor');
+          if (isMod) aEl.classList.add('modified');
+          const chr = byteVal >= 32 && byteVal < 127 ? String.fromCharCode(byteVal) : '.';
+          if (chr === '.') aEl.classList.add('dots');
+          aEl.textContent = chr;
+          aEl.dataset.idx = idx;
+
+          aEl.addEventListener('mousedown', (e) => {
+            if (e.shiftKey) {
+              selectionEnd = idx;
+            } else {
+              cursorIndex = idx;
+              selectionStart = idx;
+              selectionEnd = idx;
+            }
+            render();
+            updateSidebar();
+            scroller.focus();
+          });
+
+          asciiEl.appendChild(aEl);
+        }
+
+        rowEl.appendChild(bytesEl);
+        rowEl.appendChild(asciiEl);
+        frag.appendChild(rowEl);
+      }
+
+      content.innerHTML = '';
+      content.appendChild(frag);
+    }
+
+    function isSelected(idx) {
+      if (selectionStart === -1 || selectionEnd === -1) return idx === cursorIndex;
+      const s = Math.min(selectionStart, selectionEnd);
+      const e = Math.max(selectionStart, selectionEnd);
+      return idx >= s && idx <= e;
+    }
+
+    function updateSidebar() {
+      if (cursorIndex < 0 || cursorIndex >= data.length) {
+        sidebar.innerHTML = `<div style="color: var(--ink-muted); font-size: 12px; margin-top: 8px;">Selecione um byte para ver detalhes.</div>`;
+        return;
+      }
+      const v = data[cursorIndex];
+      const selSize = Math.abs(selectionEnd - selectionStart) + 1;
+
+      let html = '<div class="stat-group">';
+      html += '<div class="stat-label">Offset</div>';
+      html += '<div class="stat-value"><span class="hl">0x' + formatHex(cursorIndex, 8) + '</span> (' + cursorIndex + ')</div>';
+      html += '</div>';
+
+      html += '<div class="stat-group">';
+      html += '<div class="stat-label">Hex / Dec / Oct / Bin</div>';
+      html += '<div class="stat-value">';
+      html += '<span class="hl">0x' + formatHex(v) + '</span><br>';
+      html += v + '<br>';
+      html += '0' + v.toString(8) + '<br>';
+      html += v.toString(2).padStart(8, '0');
+      html += '</div></div>';
+
+      html += '<div class="stat-group">';
+      html += '<div class="stat-label">ASCII</div>';
+      html += '<div class="stat-value">' + (v >= 32 && v < 127 ? String.fromCharCode(v) : 'N/A') + '</div>';
+      html += '</div>';
+
+      html += '<div class="stat-group">';
+      html += '<div class="stat-label">Raw (float / signed)</div>';
+      html += '<div class="stat-value">';
+      const floatView = new DataView(new Uint8Array([v,0,0,0]).buffer);
+      const int8 = new Int8Array([v])[0];
+      html += floatView.getFloat32(0, true).toExponential(3) + '<br>';
+      html += int8 + ' (i8)';
+      html += '</div></div>';
+
+      if (selectionStart !== selectionEnd) {
+        html += '<div class="stat-group">';
+        html += '<div class="stat-label">Seleção</div>';
+        html += '<div class="stat-value">' + selSize + ' bytes</div>';
+        html += '</div>';
+      }
+
+      html += '<div class="stat-group">';
+      html += '<div class="stat-label">Ir para offset</div>';
+      html += '<input class="jump-input" id="jumpInput" placeholder="0x...">';
+      html += '</div>';
+
+      sidebar.innerHTML = html;
+
+      const ji = $('jumpInput');
+      if (ji) {
+        ji.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            let val = ji.value.trim();
+            let num = NaN;
+            if (val.startsWith('0x') || val.startsWith('0X')) num = parseInt(val, 16);
+            else if (/^[0-9A-Fa-f]+$/.test(val)) num = parseInt(val, 16);
+            else num = parseInt(val, 10);
+            if (!isNaN(num) && num >= 0 && num < data.length) {
+              cursorIndex = num;
+              selectionStart = num;
+              selectionEnd = num;
+              scrollToCursor();
+              render();
+              updateSidebar();
+            }
+          }
+        });
+      }
+    }
+
+    function scrollToCursor() {
+      if (cursorIndex < 0) return;
+      const row = Math.floor(cursorIndex / BYTES_PER_ROW);
+      const h = 24; // approx row height
+      const top = row * h;
+      const mid = scroller.clientHeight / 2;
+      scroller.scrollTop = Math.max(0, top - mid);
+    }
+
+    function startQuickEdit(idx, el) {
+      if (!el) {
+        const row = Math.floor(idx / BYTES_PER_ROW);
+        const col = idx % BYTES_PER_ROW;
+        render(); // ensure DOM is current
+        const rows = content.querySelectorAll('.hex-row');
+        if (!rows[row]) return;
+        const bytes = rows[row].querySelectorAll('.hex-byte');
+        el = bytes[col];
+        if (!el) return;
+      }
+      const rect = el.getBoundingClientRect();
+      const wrapRect = scroller.getBoundingClientRect();
+      qe.style.display = 'block';
+      qe.style.left = (rect.left - wrapRect.left + scroller.scrollLeft) + 'px';
+      qe.style.top = (rect.top - wrapRect.top + scroller.scrollTop - 1) + 'px';
+      qeInput.value = formatHex(data[idx]);
+      qeInput.dataset.idx = idx;
+      qeInput.focus();
+      qeInput.select();
+    }
+
+    qeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        const val = parseInt(qeInput.value, 16);
+        const idx = parseInt(qeInput.dataset.idx);
+        if (!isNaN(val) && val >= 0 && val <= 255) {
+          data[idx] = val;
+          modified.add(idx);
+          if (e.key === 'Tab' && e.shiftKey) {
+            cursorIndex = Math.max(0, idx - 1);
+          } else {
+            cursorIndex = Math.min(data.length - 1, idx + 1);
+          }
+          selectionStart = cursorIndex;
+          selectionEnd = cursorIndex;
+        }
+        qe.style.display = 'none';
+        render();
+        updateSidebar();
+        scroller.focus();
+      } else if (e.key === 'Escape') {
+        qe.style.display = 'none';
+        scroller.focus();
+      }
+    });
+
+    qeInput.addEventListener('blur', () => {
+      setTimeout(() => { qe.style.display = 'none'; }, 150);
+    });
+
+    scroller.addEventListener('keydown', (e) => {
+      if (data.length === 0) return;
+      if (qe.style.display === 'block') return;
+
+      const old = cursorIndex;
+      let moved = false;
+
+      switch (e.key) {
+        case 'ArrowRight':
+          if (cursorIndex < data.length - 1) { cursorIndex++; moved = true; }
+          break;
+        case 'ArrowLeft':
+          if (cursorIndex > 0) { cursorIndex--; moved = true; }
+          break;
+        case 'ArrowDown':
+          if (cursorIndex + BYTES_PER_ROW < data.length) { cursorIndex += BYTES_PER_ROW; moved = true; }
+          break;
+        case 'ArrowUp':
+          if (cursorIndex - BYTES_PER_ROW >= 0) { cursorIndex -= BYTES_PER_ROW; moved = true; }
+          break;
+        case 'Home':
+          cursorIndex = Math.floor(cursorIndex / BYTES_PER_ROW) * BYTES_PER_ROW;
+          moved = true;
+          break;
+        case 'End':
+          cursorIndex = Math.min(data.length - 1, Math.floor(cursorIndex / BYTES_PER_ROW) * BYTES_PER_ROW + BYTES_PER_ROW - 1);
+          moved = true;
+          break;
+        case 'PageDown':
+          cursorIndex = Math.min(data.length - 1, cursorIndex + Math.floor(scroller.clientHeight / 24) * BYTES_PER_ROW);
+          moved = true;
+          break;
+        case 'PageUp':
+          cursorIndex = Math.max(0, cursorIndex - Math.floor(scroller.clientHeight / 24) * BYTES_PER_ROW);
+          moved = true;
+          break;
+        case 'Enter':
+        case ' ':
+          e.preventDefault();
+          startQuickEdit(cursorIndex);
+          return;
+      }
+
+      if (moved) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          selectionEnd = cursorIndex;
+        } else {
+          selectionStart = cursorIndex;
+          selectionEnd = cursorIndex;
+        }
+        scrollToCursor();
+        render();
+        updateSidebar();
+      }
+    });
+
+    $('btnOpen').addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        data = new Uint8Array(ev.target.result);
+        modified.clear();
+        cursorIndex = 0;
+        selectionStart = 0;
+        selectionEnd = 0;
+        filenameEl.textContent = file.name;
+        metaEl.textContent = formatSize(data.length);
+        render();
+        updateSidebar();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    // Drag and drop
+    document.body.addEventListener('dragover', (e) => { e.preventDefault(); document.body.style.opacity = '0.95'; });
+    document.body.addEventListener('dragleave', () => { document.body.style.opacity = '1'; });
+    document.body.addEventListener('drop', (e) => {
+      e.preventDefault();
+      document.body.style.opacity = '1';
+      const file = e.dataTransfer.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        data = new Uint8Array(ev.target.result);
+        modified.clear();
+        cursorIndex = 0;
+        selectionStart = 0;
+        selectionEnd = 0;
+        filenameEl.textContent = file.name;
+        metaEl.textContent = formatSize(data.length);
+        render();
+        updateSidebar();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    $('btnExport').addEventListener('click', () => {
+      if (data.length === 0) return;
+      const blob = new Blob([data], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (filenameEl.textContent || 'output') + '.bin';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Demo data
+    const demo = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) demo[i] = i;
+    data = demo;
+    cursorIndex = 0;
+    selectionStart = 0;
+    selectionEnd = 0;
+    filenameEl.textContent = 'demo.bin';
+    metaEl.textContent = formatSize(data.length);
+    render();
+    updateSidebar();
+  </script>
+</body>
+</html>
